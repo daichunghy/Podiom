@@ -129,3 +129,46 @@ func TestExtractArchiveRefusesOutwardPointingSymlink(t *testing.T) {
 		t.Errorf("outward symlink dest/b -> %q survived extraction", tgt)
 	}
 }
+
+func TestFindArchiveExecutableAgreesWithItself(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib", "rg-real"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../lib/rg-real", filepath.Join(dir, "bin", "rg")); err != nil {
+		t.Fatal(err)
+	}
+
+	named, namedErr := findArchiveExecutable(dir, "rg", "bin/rg")
+	found, foundErr := findArchiveExecutable(dir, "rg", "")
+	if namedErr != nil {
+		t.Fatalf("named branch: %v", namedErr)
+	}
+	if foundErr != nil {
+		t.Fatalf("search branch: %v (named branch resolved the same file to %q)", foundErr, named)
+	}
+	if !strings.HasSuffix(found, filepath.Join("bin", "rg")) {
+		t.Fatalf("search found %q, want the bin/rg entry", found)
+	}
+
+	// Dangling symlinks must still be rejected by both branches.
+	dangling := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dangling, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../lib/missing", filepath.Join(dangling, "bin", "rg")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findArchiveExecutable(dangling, "rg", "bin/rg"); err == nil {
+		t.Fatal("named branch accepted a dangling symlink")
+	}
+	if _, err := findArchiveExecutable(dangling, "rg", ""); err == nil {
+		t.Fatal("search branch accepted a dangling symlink")
+	}
+}
