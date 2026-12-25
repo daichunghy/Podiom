@@ -129,3 +129,41 @@ func TestExtractArchiveRefusesOutwardPointingSymlink(t *testing.T) {
 		t.Errorf("outward symlink dest/b -> %q survived extraction", tgt)
 	}
 }
+
+func TestFindArchiveExecutableFollowsInternalSymlink(t *testing.T) {
+	raw := writeChainTar(t, [][2]string{{"bin/rg", "../lib/rg-real"}}, "lib/rg-real", []byte("#!/bin/sh\n"))
+
+	root := t.TempDir()
+	dest := filepath.Join(root, "dest")
+	arc := filepath.Join(root, "t.tar.gz")
+	if err := os.WriteFile(arc, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractArchive(arc, dest); err != nil {
+		t.Fatalf("extractArchive failed: %v", err)
+	}
+
+	got, err := findArchiveExecutable(dest, "rg", "")
+	if err != nil {
+		t.Fatalf("findArchiveExecutable failed to find symlinked executable: %v", err)
+	}
+	want := filepath.Join(dest, "bin", "rg")
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestFindArchiveExecutableSkipsDanglingSymlink(t *testing.T) {
+	dest := t.TempDir()
+	bin := filepath.Join(dest, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../lib/missing", filepath.Join(bin, "rg")); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := findArchiveExecutable(dest, "rg", ""); err == nil {
+		t.Fatalf("expected error for dangling symlink, got %q", got)
+	}
+}
